@@ -273,13 +273,7 @@ var gateExchange = async ({ url, waitS, request: request2 }, deps) => {
   if (!ok) {
     throw new GateExchangeError(`the gate answered ${status}: ${detailOf(text)}`);
   }
-  let body;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    body = void 0;
-  }
-  const verdict2 = readVerdict(body);
+  const verdict2 = readVerdict(parseJsonOr(text, void 0));
   if (verdict2 === void 0) {
     throw new GateExchangeError(`the gate's answer was not a verdict: ${text.slice(0, 200)}`);
   }
@@ -369,18 +363,11 @@ var defaultRequest = (env, event2) => {
   }
   return parts.join(" ");
 };
-var outputLines = (verdict2, delimiter) => {
-  const entries = [
-    ["outcome", verdict2.outcome],
-    ["reason", verdict2.reason],
-    ["run-id", verdict2.runId],
-    ...verdict2.value === void 0 ? [] : [["value", verdict2.value]]
-  ];
-  return entries.map(([key, value]) => `${key}<<${delimiter}
+var heredoc = (delimiter, entries) => Object.entries(entries).map(([key, value]) => value === void 0 ? "" : `${key}<<${delimiter}
 ${value}
 ${delimiter}
 `).join("");
-};
+var outputLines = (verdict2, delimiter) => heredoc(delimiter, { outcome: verdict2.outcome, reason: verdict2.reason, "run-id": verdict2.runId, value: verdict2.value });
 var summaryOf = (verdict2) => `### Intentic gate: ${verdict2.outcome}
 
 ${verdict2.reason}
@@ -396,19 +383,13 @@ var annotationOf = (verdict2, blockedAsFailure) => {
   return `::${severity}::${escapeData(`${verdict2.outcome}: ${verdict2.reason}`)}`;
 };
 var stepExitOf = (verdict2, blockedAsFailure) => exitOf(verdict2, blockedAsFailure ? 1 : 0);
-var runOutputLines = (outcome, delimiter) => {
-  const entries = [
-    ["status", outcome.status],
-    ["conversation-id", outcome.conversationId],
-    ...outcome.branch === void 0 ? [] : [["branch", outcome.branch]],
-    ["summary", outcome.summary],
-    ...outcome.landed === void 0 ? [] : [["landed", String(outcome.landed)]]
-  ];
-  return entries.map(([key, value]) => `${key}<<${delimiter}
-${value}
-${delimiter}
-`).join("");
-};
+var runOutputLines = (outcome, delimiter) => heredoc(delimiter, {
+  status: outcome.status,
+  "conversation-id": outcome.conversationId,
+  branch: outcome.branch,
+  summary: outcome.summary,
+  landed: outcome.landed === void 0 ? void 0 : String(outcome.landed)
+});
 var runSummaryOf = (outcome) => `### Intentic agent: ${outcome.status}
 
 ${outcome.summary}
@@ -431,7 +412,7 @@ var appendTo = (file, content) => {
   }
 };
 function wiring(message) {
-  console.error(`::error::${message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`);
+  console.error(`::error::${escapeData(message)}`);
   process.exit(2);
 }
 var parsed = parseInputs(process.env);
