@@ -39,12 +39,12 @@ var parseJsonOr = (text, fallback) => {
 
 // ../gate/dist/run.js
 var RUN_WAIT_DEFAULT_S = 1800;
-var RUN_POLL_MS = 5e3;
+var RUN_POLL_MS = 5000;
 var runRequestBody = (call) => ({
   prompt: call.prompt,
   conversationId: call.conversationId,
   isolated: true,
-  ...call.agent === void 0 ? {} : { agent: call.agent }
+  ...call.agent === undefined ? {} : { agent: call.agent }
 });
 var conversationIdFor = (env, random) => {
   const runId = env["GITHUB_RUN_ID"] ?? "";
@@ -56,11 +56,11 @@ var conversationIdFor = (env, random) => {
 };
 var readCard = (body) => {
   if (typeof body !== "object" || body === null) {
-    return void 0;
+    return;
   }
   const { status, title, failure, branch, attention } = body;
   if (typeof status !== "string") {
-    return void 0;
+    return;
   }
   return {
     status,
@@ -70,12 +70,12 @@ var readCard = (body) => {
     ...typeof attention === "object" && attention !== null ? { attention } : {}
   };
 };
-var IN_FLIGHT = /* @__PURE__ */ new Set(["running", "stopping", "dismissing", "resuming", "landing"]);
-var FAILED = /* @__PURE__ */ new Set(["error", "interrupted", "conflict", "stopped"]);
-var COMPLETED = /* @__PURE__ */ new Set(["idle", "ready", "landed"]);
+var IN_FLIGHT = new Set(["running", "stopping", "dismissing", "resuming", "landing"]);
+var FAILED = new Set(["error", "interrupted", "conflict", "stopped"]);
+var COMPLETED = new Set(["idle", "ready", "landed"]);
 var settledOf = (card) => {
   if (IN_FLIGHT.has(card.status)) {
-    return void 0;
+    return;
   }
   if (card.status === "awaiting") {
     return "parked";
@@ -114,18 +114,19 @@ The prompt is the arguments joined, or stdin when none are given.
 
 options:
   --url <origin>       the sandbox's own address (or env INTENTIC_URL)
-  --token <ict_\u2026>      a control token minted on Sandbox \u2192 Access (or env INTENTIC_TOKEN); drive scope, or
+  --token <ict_…>      a control token minted on Sandbox → Access (or env INTENTIC_TOKEN); drive scope, or
                        land scope with --land
-  --agent <name>       which agent runs it (claude, codex, \u2026); default: the sandbox's own
+  --agent <name>       which agent runs it (claude, codex, …); default: the sandbox's own
   --conversation <id>  the conversation to open or continue; default: one per CI run
   --wait <seconds>     how long to wait for the turn to settle (default ${RUN_WAIT_DEFAULT_S})
   --land               merge the branch into the main tree once the turn completes
   -h, --help           this text
 
-exit codes:  0 completed \xB7 1 parked on a person, or failed \xB7 2 the exchange itself failed, or the turn
+exit codes:  0 completed · 1 parked on a person, or failed · 2 the exchange itself failed, or the turn
 was still running at the deadline (it keeps working in the sandbox).`;
-var RunExchangeError = class extends Error {
-};
+var VALUE_OPTIONS = new Set(["--url", "--token", "--agent", "--conversation", "--wait"]);
+class RunExchangeError extends Error {
+}
 var detailOf = (text) => {
   try {
     const body = JSON.parse(text);
@@ -160,17 +161,17 @@ var runExchange = async (call, deps) => {
   if (receipt.delivered !== "started") {
     throw new RunExchangeError(`conversation ${call.conversationId} already has a turn under way (this prompt was ${String(receipt.delivered)}), so its ending would not be this prompt's: give the step a conversation of its own`);
   }
-  const deadline = deps.now() + call.waitS * 1e3;
+  const deadline = deps.now() + call.waitS * 1000;
   let card;
   let status;
-  while (status === void 0) {
+  while (status === undefined) {
     await deps.sleep(RUN_POLL_MS);
     card = readCard(await answerOf(deps, "the agent card", cardUrl, { method: "GET", headers: headersFor(call) }));
-    if (card === void 0) {
+    if (card === undefined) {
       throw new RunExchangeError("the agent card could not be read");
     }
     status = settledOf(card);
-    if (status === void 0 && deps.now() >= deadline) {
+    if (status === undefined && deps.now() >= deadline) {
       status = "timeout";
     }
   }
@@ -215,27 +216,27 @@ options:
   --blocked <code>  exit code for a blocked verdict (default 0: "could not judge" is not a failed build)
   -h, --help        this text
 
-exit codes:  0 pass (and blocked, unless --blocked says otherwise) \xB7 1 fail \xB7 2 the exchange itself
+exit codes:  0 pass (and blocked, unless --blocked says otherwise) · 1 fail · 2 the exchange itself
 failed, wrong token, no such gate, daily ceiling reached, network. 2 is never a verdict: it means
 the pipeline's wiring needs a person, not that the product does.`;
 var dialOf = (url, waitS) => {
   const target = new URL(url);
   const token = target.searchParams.get("token");
   target.searchParams.delete("token");
-  if (waitS !== void 0) {
+  if (waitS !== undefined) {
     target.searchParams.set("wait", String(waitS));
   }
   return { url: target.toString(), headers: token === null || token === "" ? {} : { authorization: `Bearer ${token}` } };
 };
-var clientTimeoutMs = (waitS) => (waitS + 60) * 1e3;
-var OUTCOMES = /* @__PURE__ */ new Set(["pass", "fail", "blocked"]);
+var clientTimeoutMs = (waitS) => (waitS + 60) * 1000;
+var OUTCOMES = new Set(["pass", "fail", "blocked"]);
 var readVerdict = (body) => {
   if (typeof body !== "object" || body === null) {
-    return void 0;
+    return;
   }
   const { outcome, reason, runId, value } = body;
   if (typeof outcome !== "string" || !OUTCOMES.has(outcome) || typeof reason !== "string" || typeof runId !== "string") {
-    return void 0;
+    return;
   }
   return {
     outcome,
@@ -244,21 +245,22 @@ var readVerdict = (body) => {
     ...typeof value === "string" ? { value } : {}
   };
 };
-var exitOf = (verdict2, blockedExit) => {
-  if (verdict2.outcome === "pass") {
+var exitOf = (verdict, blockedExit) => {
+  if (verdict.outcome === "pass") {
     return 0;
   }
-  return verdict2.outcome === "fail" ? 1 : blockedExit;
+  return verdict.outcome === "fail" ? 1 : blockedExit;
 };
-var GateExchangeError = class extends Error {
-};
-var gateExchange = async ({ url, waitS, request: request2 }, deps) => {
+
+class GateExchangeError extends Error {
+}
+var gateExchange = async ({ url, waitS, request }, deps) => {
   const reached = async () => {
     const dial = dialOf(url, waitS);
     const response = await deps.fetch(dial.url, {
       method: "POST",
       headers: dial.headers,
-      body: request2,
+      body: request,
       signal: AbortSignal.timeout(clientTimeoutMs(waitS))
     });
     return { ok: response.ok, status: response.status, text: await response.text() };
@@ -273,11 +275,11 @@ var gateExchange = async ({ url, waitS, request: request2 }, deps) => {
   if (!ok) {
     throw new GateExchangeError(`the gate answered ${status}: ${detailOf(text)}`);
   }
-  const verdict2 = readVerdict(parseJsonOr(text, void 0));
-  if (verdict2 === void 0) {
+  const verdict = readVerdict(parseJsonOr(text, undefined));
+  if (verdict === undefined) {
     throw new GateExchangeError(`the gate's answer was not a verdict: ${text.slice(0, 200)}`);
   }
-  return verdict2;
+  return verdict;
 };
 
 // src/action.ts
@@ -287,7 +289,7 @@ var doorOf = (path) => {
   if (route === "workflows" && tail === "gate") {
     return "gate";
   }
-  return route === "automations" && tail === "fire" ? "fire" : void 0;
+  return route === "automations" && tail === "fire" ? "fire" : undefined;
 };
 var roadOf = (url, token) => {
   let path;
@@ -298,14 +300,14 @@ var roadOf = (url, token) => {
   }
   const door = doorOf(path);
   if (token === "") {
-    return door === void 0 ? { error: "the url is neither a release gate (\u2026/workflows/<id>/gate) nor an automation webhook (\u2026/automations/<id>/fire); to drive the agent directly, add `with: token`" } : { door };
+    return door === undefined ? { error: "the url is neither a release gate (…/workflows/<id>/gate) nor an automation webhook (…/automations/<id>/fire); to drive the agent directly, add `with: token`" } : { door };
   }
-  return door === void 0 ? { door: "run", token } : { error: "a door URL carries its own token: use `with: url` alone for a gate or a webhook, or point `url` at the sandbox's own address to drive the agent with `token`" };
+  return door === undefined ? { door: "run", token } : { error: "a door URL carries its own token: use `with: url` alone for a gate or a webhook, or point `url` at the sandbox's own address to drive the agent with `token`" };
 };
 var landOf = (raw) => raw === "" || raw === "false" ? false : raw === "true" ? true : { error: `land is "true" or "false", not "${raw}"` };
 var settingsOf = (env, door) => {
-  const request2 = door === "run" ? env["INPUT_PROMPT"] ?? "" : env["INPUT_REQUEST"] ?? "";
-  if (door === "run" && request2 === "") {
+  const request = door === "run" ? env["INPUT_PROMPT"] ?? "" : env["INPUT_REQUEST"] ?? "";
+  if (door === "run" && request === "") {
     return { error: "nothing to tell the agent: set `with: prompt` for a run" };
   }
   const land = landOf(env["INPUT_LAND"] ?? "");
@@ -313,7 +315,7 @@ var settingsOf = (env, door) => {
     return land;
   }
   const agent = env["INPUT_AGENT"] ?? "";
-  return { request: request2, ...agent === "" ? {} : { agent }, land };
+  return { request, ...agent === "" ? {} : { agent }, land };
 };
 var parseInputs = (env) => {
   const url = env["INPUT_URL"] ?? "";
@@ -343,7 +345,7 @@ var waitOf = (raw) => {
   return Number.isInteger(waitS) && waitS > 0 ? waitS : { error: `wait needs a whole number of seconds, not "${raw}"` };
 };
 var blockedOf = (raw) => raw === "" || raw === "success" ? false : raw === "failure" ? true : { error: `blocked-as is "success" or "failure", not "${raw}"` };
-var defaultRequest = (env, event2) => {
+var defaultRequest = (env, event) => {
   const sha = env["GITHUB_SHA"] ?? "";
   if (sha === "") {
     return "";
@@ -353,52 +355,53 @@ var defaultRequest = (env, event2) => {
   if (branch !== "") {
     parts.push(`on ${branch}`);
   }
-  const pullRequest = event2?.pull_request?.html_url;
+  const pullRequest = event?.pull_request?.html_url;
   const repository = env["GITHUB_REPOSITORY"] ?? "";
   const server = env["GITHUB_SERVER_URL"] ?? "";
   if (typeof pullRequest === "string") {
-    parts.push(`\u2014 ${pullRequest}`);
+    parts.push(`— ${pullRequest}`);
   } else if (repository !== "" && server !== "") {
-    parts.push(`\u2014 ${server}/${repository}/commit/${sha}`);
+    parts.push(`— ${server}/${repository}/commit/${sha}`);
   }
   return parts.join(" ");
 };
-var heredoc = (delimiter, entries) => Object.entries(entries).map(([key, value]) => value === void 0 ? "" : `${key}<<${delimiter}
+var heredoc = (delimiter, entries) => Object.entries(entries).map(([key, value]) => value === undefined ? "" : `${key}<<${delimiter}
 ${value}
 ${delimiter}
 `).join("");
-var outputLines = (verdict2, delimiter) => heredoc(delimiter, { outcome: verdict2.outcome, reason: verdict2.reason, "run-id": verdict2.runId, value: verdict2.value });
-var summaryOf = (verdict2) => `### Intentic gate: ${verdict2.outcome}
+var outputLines = (verdict, delimiter) => heredoc(delimiter, { outcome: verdict.outcome, reason: verdict.reason, "run-id": verdict.runId, value: verdict.value });
+var summaryOf = (verdict) => `### Intentic gate: ${verdict.outcome}
 
-${verdict2.reason}
+${verdict.reason}
 
-Run \`${verdict2.runId}\` holds the full transcript in the sandbox.
+Run \`${verdict.runId}\` holds the full transcript in the sandbox.
 `;
-var escapeData = (value) => value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-var annotationOf = (verdict2, blockedAsFailure) => {
-  if (verdict2.outcome === "pass") {
-    return void 0;
+var escapeData = (value) => value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll(`
+`, "%0A");
+var annotationOf = (verdict, blockedAsFailure) => {
+  if (verdict.outcome === "pass") {
+    return;
   }
-  const severity = verdict2.outcome === "fail" || blockedAsFailure ? "error" : "warning";
-  return `::${severity}::${escapeData(`${verdict2.outcome}: ${verdict2.reason}`)}`;
+  const severity = verdict.outcome === "fail" || blockedAsFailure ? "error" : "warning";
+  return `::${severity}::${escapeData(`${verdict.outcome}: ${verdict.reason}`)}`;
 };
-var stepExitOf = (verdict2, blockedAsFailure) => exitOf(verdict2, blockedAsFailure ? 1 : 0);
+var stepExitOf = (verdict, blockedAsFailure) => exitOf(verdict, blockedAsFailure ? 1 : 0);
 var runOutputLines = (outcome, delimiter) => heredoc(delimiter, {
   status: outcome.status,
   "conversation-id": outcome.conversationId,
   branch: outcome.branch,
   summary: outcome.summary,
-  landed: outcome.landed === void 0 ? void 0 : String(outcome.landed)
+  landed: outcome.landed === undefined ? undefined : String(outcome.landed)
 });
 var runSummaryOf = (outcome) => `### Intentic agent: ${outcome.status}
 
 ${outcome.summary}
 
-Conversation \`${outcome.conversationId}\`${outcome.branch === void 0 ? "" : ` on branch \`${outcome.branch}\``}${outcome.landed === void 0 ? "" : outcome.landed ? ", landed into the main tree." : ", not landed."}
+Conversation \`${outcome.conversationId}\`${outcome.branch === undefined ? "" : ` on branch \`${outcome.branch}\``}${outcome.landed === undefined ? "" : outcome.landed ? ", landed into the main tree." : ", not landed."}
 `;
 var runAnnotationOf = (outcome) => {
   if (outcome.status === "completed") {
-    return void 0;
+    return;
   }
   const severity = outcome.status === "parked" ? "warning" : "error";
   return `::${severity}::${escapeData(`${outcome.status}: ${outcome.summary}`)}`;
@@ -407,7 +410,7 @@ var runStepExitOf = (outcome) => exitOfRun(outcome.status);
 
 // src/main.ts
 var appendTo = (file, content) => {
-  if (file !== void 0 && file !== "") {
+  if (file !== undefined && file !== "") {
     appendFileSync(file, content);
   }
 };
@@ -422,7 +425,7 @@ if (parsed.kind === "error") {
 var { inputs } = parsed;
 var eventFile = (() => {
   const path = process.env["GITHUB_EVENT_PATH"];
-  if (path === void 0 || path === "") {
+  if (path === undefined || path === "") {
     return { text: "" };
   }
   try {
@@ -438,7 +441,7 @@ if (inputs.door === "run") {
     token: inputs.token ?? "",
     prompt: inputs.request,
     conversationId: conversationIdFor(process.env, randomUUID),
-    ...inputs.agent === void 0 ? {} : { agent: inputs.agent },
+    ...inputs.agent === undefined ? {} : { agent: inputs.agent },
     waitS: inputs.waitS,
     land: inputs.land
   };
@@ -451,9 +454,9 @@ if (inputs.door === "run") {
   appendTo(process.env["GITHUB_OUTPUT"], runOutputLines(outcome, randomUUID()));
   appendTo(process.env["GITHUB_STEP_SUMMARY"], runSummaryOf(outcome));
   console.log(`${outcome.status}: ${outcome.summary}`);
-  console.log(`conversation ${outcome.conversationId}${outcome.branch === void 0 ? "" : ` on ${outcome.branch}`}`);
+  console.log(`conversation ${outcome.conversationId}${outcome.branch === undefined ? "" : ` on ${outcome.branch}`}`);
   const runAnnotation = runAnnotationOf(outcome);
-  if (runAnnotation !== void 0) {
+  if (runAnnotation !== undefined) {
     console.log(runAnnotation);
   }
   process.exit(runStepExitOf(outcome));
@@ -466,7 +469,7 @@ if (inputs.door === "fire") {
   let response;
   try {
     const dial = dialOf(inputs.url);
-    response = await fetch(dial.url, { method: "POST", headers: dial.headers, body, signal: AbortSignal.timeout(6e4) });
+    response = await fetch(dial.url, { method: "POST", headers: dial.headers, body, signal: AbortSignal.timeout(60000) });
   } catch (error) {
     wiring(`the automation could not be reached: ${errorMessage(error)}`);
   }
@@ -476,7 +479,7 @@ if (inputs.door === "fire") {
   console.log("woke the agent: the automation accepted the payload and the run continues without this workflow");
   process.exit(0);
 }
-var event = eventText === "" ? void 0 : parseJsonOr(eventText, void 0);
+var event = eventText === "" ? undefined : parseJsonOr(eventText, undefined);
 var request = inputs.request !== "" ? inputs.request : defaultRequest(process.env, event);
 if (request === "") {
   wiring("nothing to tell the agent: set `with: request` (no workflow context to compose one from)");
@@ -492,7 +495,7 @@ appendTo(process.env["GITHUB_STEP_SUMMARY"], summaryOf(verdict));
 console.log(`${verdict.outcome}: ${verdict.reason}`);
 console.log(`run ${verdict.runId}`);
 var annotation = annotationOf(verdict, inputs.blockedAsFailure);
-if (annotation !== void 0) {
+if (annotation !== undefined) {
   console.log(annotation);
 }
 process.exit(stepExitOf(verdict, inputs.blockedAsFailure));
